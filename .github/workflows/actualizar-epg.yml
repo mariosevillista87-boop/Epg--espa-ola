@@ -14,16 +14,20 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
       - name: Descargar EPG original
         run: |
           curl -L "https://teleonline.github.io/epg/epg.xml.gz" -o original.xml.gz
           gunzip -f original.xml.gz
 
-      - name: Adaptar EPG española
+      - name: Generar XML español
         run: |
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
           import gzip
+          import os
 
           tree = ET.parse("original.xml")
           root = tree.getroot()
@@ -38,17 +42,22 @@ jobs:
               if old_id.endswith(".es") and not old_id.startswith("ES:"):
                   programme.set("channel", "ES:" + old_id)
 
-          tree.write("epg_es_ibo.xml", encoding="utf-8", xml_declaration=True)
+          os.makedirs("docs", exist_ok=True)
 
-          with open("epg_es_ibo.xml", "rb") as source:
-              with gzip.open("epg_es_ibo.xml.gz", "wb") as target:
+          tree.write(
+              "docs/epg_es_ibo.xml",
+              encoding="utf-8",
+              xml_declaration=True
+          )
+
+          with open("docs/epg_es_ibo.xml", "rb") as source:
+              with gzip.open("docs/epg_es_ibo.xml.gz", "wb") as target:
                   target.write(source.read())
           PY
 
-      - name: Guardar archivos
-        uses: actions/upload-artifact@v4
-        with:
-          name: epg-espanola
-          path: |
-            epg_es_ibo.xml
-            epg_es_ibo.xml.gz
+      - name: Publicar archivos
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/epg_es_ibo.xml docs/epg_es_ibo.xml.gz
+          git diff --cached --quiet || (git commit -m "Actualizar EPG española" && git push)
