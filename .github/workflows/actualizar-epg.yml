@@ -22,7 +22,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Descargar y adaptar EPG
+            - name: Descargar y analizar EPG
         run: |
           python - <<'PY'
           import urllib.request
@@ -36,36 +36,18 @@ jobs:
 
           print("Leyendo XML...")
           with gzip.open("original.xml.gz", "rb") as f:
-              tree = ET.parse(f)
+              root = ET.parse(f).getroot()
 
-          root = tree.getroot()
-          cambios = {}
+          channels = root.findall("channel")
 
-          for channel in root.findall("channel"):
-              old_id = channel.get("id", "")
+          print("Total de canales:", len(channels))
+          print("PRIMEROS 40 IDENTIFICADORES:")
 
-              if old_id.lower().endswith(".es") and not old_id.startswith("ES:"):
-                  new_id = "ES:" + old_id
-                  cambios[old_id] = new_id
-                  channel.set("id", new_id)
+          for channel in channels[:40]:
+              name = channel.findtext("display-name", "")
+              print(channel.get("id"), "-", name)
 
-          if not cambios:
-              raise SystemExit(
-                  "No se encontraron canales con identificador .es. "
-                  "Hay que revisar el formato antes de publicar."
-              )
-
-          for programme in root.findall("programme"):
-              old_id = programme.get("channel", "")
-              if old_id in cambios:
-                  programme.set("channel", cambios[old_id])
-
-          print("Canales españoles adaptados:", len(cambios))
-
-          with gzip.open("epg_es_ibo.xml.gz", "wb") as f:
-              tree.write(f, encoding="utf-8", xml_declaration=True)
-
-          print("EPG generada correctamente.")
+          print("Análisis terminado.")
           PY
 
       - name: Publicar EPG actualizada
