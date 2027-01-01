@@ -22,7 +22,7 @@ jobs:
           curl -L "https://teleonline.github.io/epg/epg.xml.gz" -o original.xml.gz
           gunzip -f original.xml.gz
 
-      - name: Generar XML español
+      - name: Generar EPG española
         run: |
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
@@ -32,15 +32,18 @@ jobs:
           tree = ET.parse("original.xml")
           root = tree.getroot()
 
+          # Modificar nombres visibles de canales
           for channel in root.findall("channel"):
-              old_id = channel.get("id", "")
-              if old_id.endswith(".es") and not old_id.startswith("ES:"):
-                  channel.set("id", "ES:" + old_id)
+              for name in channel.findall("display-name"):
+                  original = (name.text or "").strip()
 
-          for programme in root.findall("programme"):
-              old_id = programme.get("channel", "")
-              if old_id.endswith(".es") and not old_id.startswith("ES:"):
-                  programme.set("channel", "ES:" + old_id)
+                  if original:
+                      nombre = original.upper()
+
+                      if not nombre.startswith("ES:"):
+                          nombre = "ES: " + nombre
+
+                      name.text = nombre
 
           os.makedirs("docs", exist_ok=True)
 
