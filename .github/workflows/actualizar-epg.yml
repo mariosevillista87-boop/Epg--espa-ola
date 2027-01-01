@@ -27,89 +27,105 @@ jobs:
           import urllib.request
           import gzip
           import json
+          import re
+          import unicodedata
           import xml.etree.ElementTree as ET
 
-          epg_url = "https://teleonline.github.io/epg/epg.xml.gz"
-          tv_url = "https://raw.githubusercontent.com/teleonline/listas/main/tv.json"
+          EPG_URL = "https://teleonline.github.io/epg/epg.xml.gz"
+          TV_URL = "https://raw.githubusercontent.com/teleonline/listas/main/tv.json"
 
           def descargar(url):
               req = urllib.request.Request(
-                  url,
-                  headers={"User-Agent": "Mozilla/5.0"}
+                  url, headers={"User-Agent": "Mozilla/5.0"}
               )
-              with urllib.request.urlopen(req, timeout=120) as response:
-                  return response.read()
+              with urllib.request.urlopen(req, timeout=180) as r:
+                  return r.read()
 
-          print("Descargando catálogo de canales...")
-          catalogo = json.loads(descargar(tv_url))
+          def normalizar(texto):
+              texto = unicodedata.normalize("NFKD", texto)
+              texto = "".join(
+                  c for c in texto if not unicodedata.combining(c)
+              )
+              texto = texto.casefold()
+              texto = re.sub(
+                  r"\b(hd|fhd|uhd|4k|sd|1080p|720p)\b",
+                  "", texto
+              )
+              return re.sub(r"[^a-z0-9]", "", texto)
 
-          ids_espanoles = set()
+          print("Descargando catálogo...")
+          catalogo = json.loads(descargar(TV_URL))
+
+          nombres_es = set()
 
           for pais in catalogo.get("countries", []):
-              if "españa" not in pais.get("name", "").lower():
+              if "españa" not in pais.get("name", "").casefold():
                   continue
 
               for ambito in pais.get("ambits", []):
                   for canal in ambito.get("channels", []):
-                      epg_id = canal.get("epg_id", "").strip()
-                      if epg_id:
-                          ids_espanoles.add(epg_id.casefold())
+                      nombre = canal.get("name", "").strip()
+                      if nombre:
+                          nombres_es.add(normalizar(nombre))
 
-          print("IDs españoles en el catálogo:", len(ids_espanoles))
+          # Variantes conocidas de nombres de canales
+          nombres_es.add(normalizar("24 Horas"))
+          nombres_es.add(normalizar("24h"))
 
-          if not ids_espanoles:
-              raise SystemExit("No se encontraron IDs españoles en el catálogo.")
+          print("Nombres españoles en catálogo:", len(nombres_es))
 
-          print("Descargando programación...")
-          datos = descargar(epg_url)
-
-          print("Leyendo XML...")
+          print("Descargando EPG...")
+          datos = descargar(EPG_URL)
           xml_original = gzip.decompress(datos)
           root = ET.fromstring(xml_original)
 
-          canales = root.findall("./channel")
           cambios = {}
 
-          for canal in canales:
+          print("Buscando coincidencias por nombre...")
+
+          for canal in root.findall("./channel"):
               old_id = canal.get("id", "").strip()
 
-              if old_id.casefold() in ids_espanoles:
-                  if not old_id.startswith("ES:"):
-                      cambios[old_id] = "ES:" + old_id
-                      canal.set("id", cambios[old_id])
+              candidatos = [old_id]
 
-          print("Canales españoles encontrados en la EPG:", len(cambios))
+              for display in canal.findall("display-name"):
+                  if display.text:
+                      candidatos.append(display.text.strip())
 
-          if not cambios:
-              print("Ejemplos de IDs del XML:")
-              for canal in canales[:40]:
-                  print(canal.get("id", ""))
-
-              raise SystemExit(
-                  "No coinciden los IDs del catálogo español con los del XML. "
-                  "No se publicará una EPG incorrecta."
+              coincide = any(
+                  normalizar(nombre) in nombres_es
+                  for nombre in candidatos
               )
 
-          programas_modificados = 0
+              if coincide and not old_id.startswith("ES:"):
+                  cambios[old_id] = "ES:" + old_id
+                  canal.set("id", cambios[old_id])
+
+          print("Canales españoles adaptados:", len(cambios))
+
+          if not cambios:
+              raise SystemExit(
+                  "No se encontraron coincidencias por nombre. "
+                  "No se publicará ningún archivo."
+              )
+
+          programas = 0
 
           for programa in root.findall("./programme"):
               old_id = programa.get("channel", "")
-
               if old_id in cambios:
                   programa.set("channel", cambios[old_id])
-                  programas_modificados += 1
+                  programas += 1
 
-          print("Programas adaptados:", programas_modificados)
+          print("Programas adaptados:", programas)
 
-          print("Generando archivo comprimido...")
-          with gzip.open("epg_es_ibo.xml.gz", "wb") as archivo:
+          print("Generando archivo...")
+          with gzip.open("epg_es_ibo.xml.gz", "wb") as f:
               ET.ElementTree(root).write(
-                  archivo,
-                  encoding="utf-8",
-                  xml_declaration=True
+                  f, encoding="utf-8", xml_declaration=True
               )
 
-          print("EPG española generada correctamente.")
+          print("EPG generada correctamente.")
           PY
 
       - name: Publicar EPG actualizada
