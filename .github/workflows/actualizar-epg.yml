@@ -68,7 +68,6 @@ jobs:
                       if nombre:
                           nombres_es.add(normalizar(nombre))
 
-          # Variantes conocidas de nombres de canales
           nombres_es.add(normalizar("24 Horas"))
           nombres_es.add(normalizar("24h"))
 
@@ -105,8 +104,8 @@ jobs:
 
           if not cambios:
               raise SystemExit(
-                  "No se encontraron coincidencias por nombre. "
-                  "No se publicará ningún archivo."
+                  "No se encontraron coincidencias. "
+                  "No se publicarán archivos incorrectos."
               )
 
           programas = 0
@@ -119,20 +118,29 @@ jobs:
 
           print("Programas adaptados:", programas)
 
-          print("Generando archivo...")
+          print("Generando XML sin comprimir...")
+          ET.ElementTree(root).write(
+              "epg_es_ibo.xml",
+              encoding="utf-8",
+              xml_declaration=True
+          )
+
+          print("Generando XML comprimido...")
           with gzip.open("epg_es_ibo.xml.gz", "wb") as f:
               ET.ElementTree(root).write(
-                  f, encoding="utf-8", xml_declaration=True
+                  f,
+                  encoding="utf-8",
+                  xml_declaration=True
               )
 
-          print("EPG generada correctamente.")
+          print("Los dos archivos se han generado correctamente.")
           PY
 
       - name: Publicar EPG actualizada
         run: |
           git config user.name "GitHub Actions"
           git config user.email "actions@github.com"
-          git add epg_es_ibo.xml.gz
+          git add epg_es_ibo.xml epg_es_ibo.xml.gz
           git diff --cached --quiet || (
             git commit -m "Actualizar EPG española" &&
             git push
