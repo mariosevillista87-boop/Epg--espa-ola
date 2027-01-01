@@ -22,7 +22,7 @@ jobs:
           curl -L "https://teleonline.github.io/epg/epg.xml.gz" -o original.xml.gz
           gunzip -f original.xml.gz
 
-      - name: Generar EPG e informe
+      - name: Generar EPG e informe completo
         run: |
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
@@ -34,7 +34,7 @@ jobs:
 
           os.makedirs("docs", exist_ok=True)
 
-          # Preparar informe de identificadores
+          # Informe completo de canales e identificadores
           with open("docs/canales_espanoles.txt", "w", encoding="utf-8") as f:
               for channel in root.findall("channel"):
                   cid = channel.get("id", "")
@@ -42,23 +42,17 @@ jobs:
                       (n.text or "").strip()
                       for n in channel.findall("display-name")
                   ]
+                  f.write(cid + " | " + " / ".join(names) + "\n")
 
-                  if cid.endswith(".es") or any(
-                      any(x in n.lower() for x in [
-                          "hollywood", "somos", "xtrm", "dark",
-                          "historia", "amc break", "canal cocina",
-                          "sundance", "disney junior"
-                      ])
-                      for n in names
-                  ):
-                      f.write(cid + " | " + " / ".join(names) + "\n")
-
-          # Generar XML conservando los identificadores originales
+          # Generar XML conservando IDs originales
           for channel in root.findall("channel"):
               for name in channel.findall("display-name"):
                   original = (name.text or "").strip()
                   if original:
-                      name.text = "ES: " + original.upper() if not original.upper().startswith("ES:") else original.upper()
+                      if not original.upper().startswith("ES:"):
+                          name.text = "ES: " + original.upper()
+                      else:
+                          name.text = original.upper()
 
           tree.write(
               "docs/epg_es_ibo.xml",
@@ -76,4 +70,4 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/epg_es_ibo.xml docs/epg_es_ibo.xml.gz docs/canales_espanoles.txt
-          git diff --cached --quiet || (git commit -m "Actualizar EPG e informe" && git push)
+          git diff --cached --quiet || (git commit -m "Actualizar informe completo EPG" && git push)
