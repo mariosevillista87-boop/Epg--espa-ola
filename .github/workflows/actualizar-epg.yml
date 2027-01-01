@@ -1,0 +1,79 @@
+
+name: Actualizar EPG española
+
+on:
+  schedule:
+    - cron: "15 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Preparar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Descargar y adaptar EPG
+        run: |
+          python - <<'PY'
+          import urllib.request
+          import gzip
+          import xml.etree.ElementTree as ET
+
+          url = "https://teleonline.github.io/epg/epg.xml.gz"
+
+          print("Descargando EPG...")
+          urllib.request.urlretrieve(url, "original.xml.gz")
+
+          print("Leyendo XML...")
+          with gzip.open("original.xml.gz", "rb") as f:
+              tree = ET.parse(f)
+
+          root = tree.getroot()
+          cambios = {}
+
+          for channel in root.findall("channel"):
+              old_id = channel.get("id", "")
+
+              if old_id.lower().endswith(".es") and not old_id.startswith("ES:"):
+                  new_id = "ES:" + old_id
+                  cambios[old_id] = new_id
+                  channel.set("id", new_id)
+
+          if not cambios:
+              raise SystemExit(
+                  "No se encontraron canales con identificador .es. "
+                  "Hay que revisar el formato antes de publicar."
+              )
+
+          for programme in root.findall("programme"):
+              old_id = programme.get("channel", "")
+              if old_id in cambios:
+                  programme.set("channel", cambios[old_id])
+
+          print("Canales españoles adaptados:", len(cambios))
+
+          with gzip.open("epg_es_ibo.xml.gz", "wb") as f:
+              tree.write(f, encoding="utf-8", xml_declaration=True)
+
+          print("EPG generada correctamente.")
+          PY
+
+      - name: Publicar EPG actualizada
+        run: |
+          git config user.name "GitHub Actions"
+          git config user.email "actions@github.com"
+          git add epg_es_ibo.xml.gz
+          git diff --cached --quiet || (
+            git commit -m "Actualizar EPG diaria" &&
+            git push
+          )
