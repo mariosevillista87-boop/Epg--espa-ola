@@ -1,9 +1,10 @@
+
 name: Actualizar EPG española
 
 on:
-  schedule:
-    - cron: "15 4 * * *"
   workflow_dispatch:
+  schedule:
+    - cron: "0 */6 * * *"
 
 permissions:
   contents: write
@@ -13,135 +14,41 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Descargar repositorio
-        uses: actions/checkout@v4
-
-      - name: Preparar Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Descargar y adaptar EPG
+      - name: Descargar EPG original
         run: |
-          python - <<'PY'
-          import urllib.request
-          import gzip
-          import json
-          import re
-          import unicodedata
+          curl -L "https://teleonline.github.io/epg/epg.xml.gz" -o original.xml.gz
+          gunzip -f original.xml.gz
+
+      - name: Adaptar EPG española
+        run: |
+          python3 - <<'PY'
           import xml.etree.ElementTree as ET
+          import gzip
 
-          EPG_URL = "https://teleonline.github.io/epg/epg.xml.gz"
-          TV_URL = "https://raw.githubusercontent.com/teleonline/listas/main/tv.json"
+          tree = ET.parse("original.xml")
+          root = tree.getroot()
 
-          def descargar(url):
-              req = urllib.request.Request(
-                  url, headers={"User-Agent": "Mozilla/5.0"}
-              )
-              with urllib.request.urlopen(req, timeout=180) as r:
-                  return r.read()
+          for channel in root.findall("channel"):
+              old_id = channel.get("id", "")
+              if old_id.endswith(".es") and not old_id.startswith("ES:"):
+                  channel.set("id", "ES:" + old_id)
 
-          def normalizar(texto):
-              texto = unicodedata.normalize("NFKD", texto)
-              texto = "".join(
-                  c for c in texto if not unicodedata.combining(c)
-              )
-              texto = texto.casefold()
-              texto = re.sub(
-                  r"\b(hd|fhd|uhd|4k|sd|1080p|720p)\b",
-                  "", texto
-              )
-              return re.sub(r"[^a-z0-9]", "", texto)
+          for programme in root.findall("programme"):
+              old_id = programme.get("channel", "")
+              if old_id.endswith(".es") and not old_id.startswith("ES:"):
+                  programme.set("channel", "ES:" + old_id)
 
-          print("Descargando catálogo...")
-          catalogo = json.loads(descargar(TV_URL))
+          tree.write("epg_es_ibo.xml", encoding="utf-8", xml_declaration=True)
 
-          nombres_es = set()
-
-          for pais in catalogo.get("countries", []):
-              if "españa" not in pais.get("name", "").casefold():
-                  continue
-
-              for ambito in pais.get("ambits", []):
-                  for canal in ambito.get("channels", []):
-                      nombre = canal.get("name", "").strip()
-                      if nombre:
-                          nombres_es.add(normalizar(nombre))
-
-          nombres_es.add(normalizar("24 Horas"))
-          nombres_es.add(normalizar("24h"))
-
-          print("Nombres españoles en catálogo:", len(nombres_es))
-
-          print("Descargando EPG...")
-          datos = descargar(EPG_URL)
-          xml_original = gzip.decompress(datos)
-          root = ET.fromstring(xml_original)
-
-          cambios = {}
-
-          print("Buscando coincidencias por nombre...")
-
-          for canal in root.findall("./channel"):
-              old_id = canal.get("id", "").strip()
-
-              candidatos = [old_id]
-
-              for display in canal.findall("display-name"):
-                  if display.text:
-                      candidatos.append(display.text.strip())
-
-              coincide = any(
-                  normalizar(nombre) in nombres_es
-                  for nombre in candidatos
-              )
-
-              if coincide and not old_id.startswith("ES:"):
-                  cambios[old_id] = "ES:" + old_id
-                  canal.set("id", cambios[old_id])
-
-          print("Canales españoles adaptados:", len(cambios))
-
-          if not cambios:
-              raise SystemExit(
-                  "No se encontraron coincidencias. "
-                  "No se publicarán archivos incorrectos."
-              )
-
-          programas = 0
-
-          for programa in root.findall("./programme"):
-              old_id = programa.get("channel", "")
-              if old_id in cambios:
-                  programa.set("channel", cambios[old_id])
-                  programas += 1
-
-          print("Programas adaptados:", programas)
-
-          print("Generando XML sin comprimir...")
-          ET.ElementTree(root).write(
-              "epg_es_ibo.xml",
-              encoding="utf-8",
-              xml_declaration=True
-          )
-
-          print("Generando XML comprimido...")
-          with gzip.open("epg_es_ibo.xml.gz", "wb") as f:
-              ET.ElementTree(root).write(
-                  f,
-                  encoding="utf-8",
-                  xml_declaration=True
-              )
-
-          print("Los dos archivos se han generado correctamente.")
+          with open("epg_es_ibo.xml", "rb") as source:
+              with gzip.open("epg_es_ibo.xml.gz", "wb") as target:
+                  target.write(source.read())
           PY
 
-      - name: Publicar EPG actualizada
-        run: |
-          git config user.name "GitHub Actions"
-          git config user.email "actions@github.com"
-          git add epg_es_ibo.xml epg_es_ibo.xml.gz
-          git diff --cached --quiet || (
-            git commit -m "Actualizar EPG española" &&
-            git push
-          )
+      - name: Guardar archivos
+        uses: actions/upload-artifact@v4
+        with:
+          name: epg-espanola
+          path: |
+            epg_es_ibo.xml
+            epg_es_ibo.xml.gz
